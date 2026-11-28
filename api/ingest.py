@@ -8,6 +8,7 @@ if _API_DIR not in sys.path:
     sys.path.insert(0, _API_DIR)
 
 from _shared import (
+    INSERT_SQL,
     MAX_BODY_BYTES,
     _parse_ts,
     clean_payload,
@@ -17,63 +18,6 @@ from _shared import (
     send_json,
     verify_api_key,
 )
-
-INSERT_SQL = """
-INSERT INTO telemetry_readings (
-    level_pct,
-    distance_mm,
-    water_depth_cm,
-    motor_amps,
-    pipe_raw,
-    alarm_mode,
-    uptime_s,
-    dry_timer_s,
-    warn_pct,
-    stop_pct,
-    restart_pct,
-    sensor_ok,
-    motor_on,
-    motor_running,
-    buzzer_on,
-    water_in_pipe,
-    fault,
-    fault_latched,
-    dry_alarm,
-    warn_alarm,
-    full_alarm,
-    tank_hold,
-    fault_code,
-    motor_state,
-    fault_detail
-) VALUES (
-    %(level_pct)s,
-    %(distance_mm)s,
-    %(water_depth_cm)s,
-    %(motor_amps)s,
-    %(pipe_raw)s,
-    %(alarm_mode)s,
-    %(uptime_s)s,
-    %(dry_timer_s)s,
-    %(warn_pct)s,
-    %(stop_pct)s,
-    %(restart_pct)s,
-    %(sensor_ok)s,
-    %(motor_on)s,
-    %(motor_running)s,
-    %(buzzer_on)s,
-    %(water_in_pipe)s,
-    %(fault)s,
-    %(fault_latched)s,
-    %(dry_alarm)s,
-    %(warn_alarm)s,
-    %(full_alarm)s,
-    %(tank_hold)s,
-    %(fault_code)s,
-    %(motor_state)s,
-    %(fault_detail)s
-)
-RETURNING id, recorded_at;
-"""
 
 
 class handler(BaseHTTPRequestHandler):

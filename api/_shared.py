@@ -2,6 +2,7 @@ import hmac
 import json
 import math
 import os
+import threading
 from datetime import datetime, timezone
 
 import psycopg2
@@ -105,6 +106,122 @@ ALTER TABLE telemetry_readings ADD COLUMN IF NOT EXISTS buzzer_on BOOLEAN;
 ALTER TABLE telemetry_readings ADD COLUMN IF NOT EXISTS fault_latched BOOLEAN NOT NULL DEFAULT FALSE;
 """
 
+INSERT_SQL = """
+INSERT INTO telemetry_readings (
+    level_pct,
+    distance_mm,
+    water_depth_cm,
+    motor_amps,
+    pipe_raw,
+    alarm_mode,
+    uptime_s,
+    dry_timer_s,
+    warn_pct,
+    stop_pct,
+    restart_pct,
+    sensor_ok,
+    motor_on,
+    motor_running,
+    buzzer_on,
+    water_in_pipe,
+    fault,
+    fault_latched,
+    dry_alarm,
+    warn_alarm,
+    full_alarm,
+    tank_hold,
+    fault_code,
+    motor_state,
+    fault_detail
+) VALUES (
+    %(level_pct)s,
+    %(distance_mm)s,
+    %(water_depth_cm)s,
+    %(motor_amps)s,
+    %(pipe_raw)s,
+    %(alarm_mode)s,
+    %(uptime_s)s,
+    %(dry_timer_s)s,
+    %(warn_pct)s,
+    %(stop_pct)s,
+    %(restart_pct)s,
+    %(sensor_ok)s,
+    %(motor_on)s,
+    %(motor_running)s,
+    %(buzzer_on)s,
+    %(water_in_pipe)s,
+    %(fault)s,
+    %(fault_latched)s,
+    %(dry_alarm)s,
+    %(warn_alarm)s,
+    %(full_alarm)s,
+    %(tank_hold)s,
+    %(fault_code)s,
+    %(motor_state)s,
+    %(fault_detail)s
+)
+RETURNING id, recorded_at;
+"""
+
+LATEST_SQL = """
+SELECT
+    id,
+    recorded_at,
+    level_pct,
+    distance_mm,
+    water_depth_cm,
+    motor_amps,
+    pipe_raw,
+    alarm_mode,
+    uptime_s,
+    dry_timer_s,
+    warn_pct,
+    stop_pct,
+    restart_pct,
+    sensor_ok,
+    motor_on,
+    motor_running,
+    buzzer_on,
+    water_in_pipe,
+    fault,
+    fault_latched,
+    dry_alarm,
+    warn_alarm,
+    full_alarm,
+    tank_hold,
+    fault_code,
+    motor_state,
+    fault_detail
+FROM telemetry_readings
+ORDER BY recorded_at DESC
+LIMIT 1;
+"""
+
+HISTORY_SQL = """
+SELECT
+    recorded_at,
+    level_pct,
+    distance_mm,
+    water_depth_cm,
+    pipe_raw,
+    water_in_pipe,
+    sensor_ok,
+    motor_on,
+    motor_running,
+    buzzer_on,
+    motor_amps,
+    fault,
+    fault_latched,
+    fault_code
+FROM telemetry_readings
+WHERE recorded_at >= NOW() - (%s * INTERVAL '1 minute')
+ORDER BY recorded_at DESC
+LIMIT %s;
+"""
+
+HEALTH_SQL = "SELECT COUNT(*), MAX(recorded_at) FROM telemetry_readings;"
+
+_schema_lock = threading.Lock()
 _schema_ready = False
 
 
@@ -133,14 +250,19 @@ def get_connection():
 
 
 def ensure_schema(conn) -> None:
+    """Create/migrate telemetry_readings once per worker, serialized across workers."""
     global _schema_ready
     if _schema_ready:
         return
-    with conn.cursor() as cur:
-        cur.execute(SCHEMA_SQL)
-        cur.execute(MIGRATE_COLUMNS_SQL)
-    conn.commit()
-    _schema_ready = True
+    with _schema_lock:
+        if _schema_ready:
+            return
+        with conn.cursor() as cur:
+            cur.execute("SELECT pg_advisory_xact_lock(72839104);")
+            cur.execute(SCHEMA_SQL)
+            cur.execute(MIGRATE_COLUMNS_SQL)
+        conn.commit()
+        _schema_ready = True
 
 
 def verify_api_key(provided_key: str) -> tuple[bool, int, str]:
@@ -269,4 +391,67 @@ def row_to_status_dict(row: dict, offline_after_s: float) -> dict:
         "fault_code": row["fault_code"],
         "motor_state": row["motor_state"],
         "fault_detail": row["fault_detail"],
+    }
+
+
+def empty_status_payload(offline_after_s: float) -> dict:
+    """Return the canonical status response when no telemetry rows exist yet."""
+    return {
+        "has_data": False,
+        "device_online": False,
+        "stale": True,
+        "age_s": None,
+        "offline_after_s": offline_after_s,
+        "timestamp": None,
+        "message": "No telemetry received from device yet",
+    }
+
+
+def clamp_int(raw_value, default: int, min_val: int, max_val: int) -> int:
+    """Parse an integer query parameter and clamp it within [min_val, max_val]."""
+    try:
+        parsed = int(raw_value)
+    except (TypeError, ValueError):
+        parsed = default
+    return max(min_val, min(max_val, parsed))
+
+
+def format_history_samples(rows: list) -> list[dict]:
+    """Convert descending DB history rows into chronological chart samples."""
+    ordered = list(reversed(rows))
+    samples = []
+    for r in ordered:
+        ts = _parse_ts(r["recorded_at"])
+        samples.append(
+            {
+                "t": round(ts.timestamp(), 3),
+                "timestamp": ts.isoformat(),
+                "level_pct": r["level_pct"],
+                "distance_mm": r["distance_mm"],
+                "water_depth_cm": r["water_depth_cm"],
+                "pipe_raw": r["pipe_raw"],
+                "water_in_pipe": None if r["water_in_pipe"] is None else bool(r["water_in_pipe"]),
+                "sensor_ok": bool(r["sensor_ok"]),
+                "motor_on": bool(r["motor_on"]),
+                "motor_running": None if r["motor_running"] is None else bool(r["motor_running"]),
+                "buzzer_on": None if r["buzzer_on"] is None else bool(r["buzzer_on"]),
+                "motor_amps": r["motor_amps"],
+                "fault": bool(r["fault"]),
+                "fault_latched": bool(r["fault_latched"]),
+                "fault_code": r["fault_code"],
+            }
+        )
+    return samples
+
+
+def build_health_payload(count: int, latest_ts) -> dict:
+    """Return the canonical healthy /health response body."""
+    return {
+        "ok": True,
+        "service": "hydropulse-api",
+        "database": "connected",
+        "auth_configured": bool(get_api_key()),
+        "has_data": count > 0,
+        "total_readings": count,
+        "latest_timestamp": _parse_ts(latest_ts).isoformat() if latest_ts else None,
     }

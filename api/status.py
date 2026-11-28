@@ -9,6 +9,8 @@ if _API_DIR not in sys.path:
     sys.path.insert(0, _API_DIR)
 
 from _shared import (
+    LATEST_SQL,
+    empty_status_payload,
     ensure_schema,
     get_connection,
     get_offline_after_s,
@@ -16,40 +18,6 @@ from _shared import (
     send_cors_preflight,
     send_json,
 )
-
-LATEST_SQL = """
-SELECT
-    id,
-    recorded_at,
-    level_pct,
-    distance_mm,
-    water_depth_cm,
-    motor_amps,
-    pipe_raw,
-    alarm_mode,
-    uptime_s,
-    dry_timer_s,
-    warn_pct,
-    stop_pct,
-    restart_pct,
-    sensor_ok,
-    motor_on,
-    motor_running,
-    buzzer_on,
-    water_in_pipe,
-    fault,
-    fault_latched,
-    dry_alarm,
-    warn_alarm,
-    full_alarm,
-    tank_hold,
-    fault_code,
-    motor_state,
-    fault_detail
-FROM telemetry_readings
-ORDER BY recorded_at DESC
-LIMIT 1;
-"""
 
 
 class handler(BaseHTTPRequestHandler):
@@ -67,19 +35,7 @@ class handler(BaseHTTPRequestHandler):
                 row = cur.fetchone()
 
             if row is None:
-                send_json(
-                    self,
-                    200,
-                    {
-                        "has_data": False,
-                        "device_online": False,
-                        "stale": True,
-                        "age_s": None,
-                        "offline_after_s": offline_after_s,
-                        "timestamp": None,
-                        "message": "No telemetry received from device yet",
-                    },
-                )
+                send_json(self, 200, empty_status_payload(offline_after_s))
                 return
 
             send_json(self, 200, row_to_status_dict(row, offline_after_s))

@@ -1,0 +1,10 @@
+{
+  "$schema": "https://schema.railpack.com",
+  "provider": "python",
+  "packages": {
+    "python": "3.13"
+  },
+  "deploy": {
+    "startCommand": "gunicorn app:app --workers 2 --threads 4 --bind 0.0.0.0:${PORT:-8080} --access-logfile -"
+  }
+}
