@@ -10,8 +10,10 @@ import urequests
 
 WIFI_SSID = "HU-AltStdev"
 WIFI_PASSWORD = "0r!!A!!487St"
-API_URL = "https://YOUR-DEPLOYED-SITE/api/ingest"
-INGEST_KEY = "YOUR_INGEST_KEY"
+API_URL = "https://hydrolab-production.up.railway.app/api/ingest"
+# Set INGEST_KEY to match the INGEST_KEY variable in your Railway service settings.
+# Get this value from: Railway dashboard → energetic-creativity → hydrolab → Variables → INGEST_KEY
+INGEST_KEY = "YOUR_INGEST_KEY_FROM_RAILWAY"
 REPORT_INTERVAL_MS = 2500
 
 water_sensor = ADC(Pin(27))
