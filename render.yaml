@@ -1,0 +1,16 @@
+# One-click deploy on Render: New > Blueprint > pick your GitHub repo
+services:
+  - type: web
+    name: hydrolab
+    runtime: python
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app --workers 1 --threads 4 --bind 0.0.0.0:$PORT
+    healthCheckPath: /health
+    envVars:
+      - key: INGEST_KEY
+        generateValue: true      # Render creates a random secret; copy it into the Pico's main.py
+      - key: ALLOWED_ORIGIN
+        value: "*"
+      - key: OFFLINE_AFTER_S
+        value: "15"
